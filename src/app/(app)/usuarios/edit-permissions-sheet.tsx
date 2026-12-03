@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import type { Profile, Escola } from '@/lib/types';
+import type { Profile, Escola, ProfileRole } from '@/lib/types';
 import {
   Sheet,
   SheetContent,
@@ -21,6 +21,8 @@ import { useToast } from '@/hooks/use-toast';
 import { updateUserPermissions } from './actions';
 import { Loader2, Check, ChevronsUpDown, X, School } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { escolaNoEscopoRegional, normalizarRegionais } from '@/lib/tec-regional';
+import { RegionaisPicker, AJUDA_FUNCAO } from './regionais-picker';
 
 type EditUserPermissionsSheetProps = {
   isOpen: boolean;
@@ -33,7 +35,8 @@ type EditUserPermissionsSheetProps = {
 export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate, allEscolas }: EditUserPermissionsSheetProps) {
     const { toast } = useToast();
     const [loading, setLoading] = useState(false);
-    const [selectedRole, setSelectedRole] = useState<'admin' | 'user'>('user');
+    const [selectedRole, setSelectedRole] = useState<ProfileRole>('user');
+    const [regionaisGerenciadas, setRegionaisGerenciadas] = useState<string[]>([]);
     const [selectedSchool, setSelectedSchool] = useState<string | null | undefined>(null);
     const [selectedRegional, setSelectedRegional] = useState('');
     const [escolaPopoverOpen, setEscolaPopoverOpen] = useState(false);
@@ -43,7 +46,8 @@ export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate
     const [escolasFavoritas, setEscolasFavoritas] = useState<string[]>([]);
     const [favPopoverOpen, setFavPopoverOpen] = useState(false);
 
-    const regionais = useMemo(() => [...new Set(allEscolas.map(e => e.regional).filter(Boolean).sort((a,b) => (a || '').localeCompare(b || '')))], [allEscolas]);
+    const regionais = useMemo(() => [...new Set(allEscolas.map(e => e.regional).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b)), [allEscolas]);
+    const contarEscolas = (lista: string[]) => allEscolas.filter(e => escolaNoEscopoRegional(lista, e.regional)).length;
     const escolasFiltradas = useMemo(() => {
         if (!selectedRegional) return allEscolas.sort((a, b) => a.escolar.localeCompare(b.escolar));
         return allEscolas.filter(e => e.regional === selectedRegional).sort((a, b) => a.escolar.localeCompare(b.escolar));
@@ -61,6 +65,7 @@ export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate
             setSelectedRole(user.role || 'user');
             setSelectedSchool(user.ue);
             setEscolasFavoritas((user.escolas_favoritas || []).map(String));
+            setRegionaisGerenciadas(normalizarRegionais(user.regionais_gerenciadas));
             const userSchool = allEscolas.find(e => String(e.id) === String(user.ue));
             setSelectedRegional(userSchool?.regional || user.regional || '');
             setFavRegional('');
@@ -75,8 +80,12 @@ export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate
     };
 
     const handleSave = async () => {
+        if (isTecRegional && regionaisGerenciadas.length === 0) {
+            toast({ title: 'Escolha as regionais', description: 'O Técnico Regional precisa de ao menos uma regional.', variant: 'destructive' });
+            return;
+        }
         setLoading(true);
-        const result = await updateUserPermissions(user.id, selectedRole, selectedSchool, escolasFavoritas, selectedRegional || null);
+        const result = await updateUserPermissions(user.id, selectedRole, selectedSchool, escolasFavoritas, selectedRegional || null, regionaisGerenciadas);
         setLoading(false);
 
         if (result.error) {
@@ -90,12 +99,27 @@ export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate
                 title: 'Permissões Atualizadas!',
                 description: `As permissões de ${user.name || user.email} foram salvas.`,
             });
-            onUserUpdate({ ...user, role: selectedRole, ue: selectedSchool, regional: selectedRegional || null, escolas_favoritas: escolasFavoritas });
+            if (isTecRegional) {
+                const ueFinal = 'ue' in result ? result.ue ?? null : null;
+                const escola = allEscolas.find(e => String(e.id) === String(ueFinal));
+                onUserUpdate({
+                    ...user,
+                    role: selectedRole,
+                    ue: ueFinal,
+                    escolas: escola ?? null,
+                    regional: null,
+                    escolas_favoritas: [],
+                    regionais_gerenciadas: regionaisGerenciadas,
+                });
+            } else {
+                onUserUpdate({ ...user, role: selectedRole, ue: selectedSchool, regional: selectedRegional || null, escolas_favoritas: escolasFavoritas, regionais_gerenciadas: [] });
+            }
             setIsOpen(false);
         }
     };
 
     const isAdmin = selectedRole === 'admin';
+    const isTecRegional = selectedRole === 'tec_regional';
 
     const selectedSchoolName = useMemo(() => {
         if (!selectedSchool) return null;
@@ -119,18 +143,29 @@ export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate
                 <div className="flex-1 space-y-6 overflow-y-auto p-1">
                     <div className="space-y-2">
                         <Label htmlFor="role-select">Função</Label>
-                        <Select value={selectedRole} onValueChange={(value: 'admin' | 'user') => setSelectedRole(value)}>
+                        <Select value={selectedRole} onValueChange={(value: ProfileRole) => setSelectedRole(value)}>
                             <SelectTrigger id="role-select">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="user">Usuário</SelectItem>
+                                <SelectItem value="tec_regional">Técnico Regional</SelectItem>
                                 <SelectItem value="admin">Administrador</SelectItem>
                             </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">Administrador acessa tudo. Usuário acessa tudo, menos a Gestão (usuários, auditoria, unidades e chamados).</p>
+                        <p className="text-xs text-muted-foreground">{AJUDA_FUNCAO}</p>
                     </div>
 
+                    {isTecRegional && (
+                        <RegionaisPicker
+                            regionais={regionais}
+                            selecionadas={regionaisGerenciadas}
+                            onChange={setRegionaisGerenciadas}
+                            contarEscolas={contarEscolas}
+                        />
+                    )}
+
+                    {!isTecRegional && (
                     <div className="space-y-2">
                         <Label>Regional</Label>
                         <Select value={selectedRegional || '_todas'} onValueChange={(value) => {
@@ -145,7 +180,7 @@ export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate
                             <SelectContent>
                                 <SelectItem value="_todas">{isAdmin ? 'Sem regional' : 'Sem regional (todas as escolas)'}</SelectItem>
                                 {regionais.map(regional => (
-                                    <SelectItem key={regional} value={regional!}>{regional}</SelectItem>
+                                    <SelectItem key={regional} value={regional}>{regional}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
@@ -153,8 +188,9 @@ export function EditUserPermissionsSheet({ isOpen, setIsOpen, user, onUserUpdate
                             {isAdmin ? 'Regional à qual o administrador responde, se houver.' : 'Ao escolher a escola, a regional passa a ser a dela.'}
                         </p>
                     </div>
+                    )}
 
-                    {!isAdmin && (
+                    {!isAdmin && !isTecRegional && (
                         <>
                             <div className="space-y-2">
                                 <Label>Escola Vinculada</Label>

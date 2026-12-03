@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useTransition } from 'react';
-import type { Profile, Escola } from '@/lib/types';
+import { ROTULO_FUNCAO, type Profile, type Escola } from '@/lib/types';
 import {
   Table,
   TableBody,
@@ -43,9 +43,15 @@ import { normalizar } from '@/lib/usuarios-lote';
 const TODOS = '_todos';
 const SEM_REGIONAL = '_sem';
 
-/** Regional exibida: a gravada no perfil, ou a da escola para perfis antigos. */
-function regionalDe(user: Profile) {
-    return user.regional || user.escolas?.regional || null;
+/**
+ * Regionais do usuario. Tecnico Regional: as que ele administra (a escola do
+ * join e so a que ele abriu por ultimo). Demais: a gravada no perfil, ou a da
+ * escola para perfis antigos.
+ */
+function regionaisDe(user: Profile): string[] {
+    if (user.role === 'tec_regional') return user.regionais_gerenciadas ?? [];
+    const r = user.regional || user.escolas?.regional;
+    return r ? [r] : [];
 }
 
 export function UsersClient({ initialUsers, allEscolas, currentUserId }: { initialUsers: Profile[], allEscolas: Escola[], currentUserId?: string | null }) {
@@ -71,19 +77,19 @@ export function UsersClient({ initialUsers, allEscolas, currentUserId }: { initi
     const regionais = useMemo(() => {
         const todas = new Set<string>();
         allEscolas.forEach(e => e.regional && todas.add(e.regional));
-        users.forEach(u => { const r = regionalDe(u); if (r) todas.add(r); });
+        users.forEach(u => regionaisDe(u).forEach(r => todas.add(r)));
         return [...todas].sort((a, b) => a.localeCompare(b));
     }, [allEscolas, users]);
 
     const usuariosFiltrados = useMemo(() => {
         const termo = normalizar(busca);
         return users.filter(user => {
-            const regional = regionalDe(user);
-            if (filtroRegional === SEM_REGIONAL ? !!regional : filtroRegional !== TODOS && regional !== filtroRegional) return false;
+            const regionaisDoUsuario = regionaisDe(user);
+            if (filtroRegional === SEM_REGIONAL ? regionaisDoUsuario.length > 0 : filtroRegional !== TODOS && !regionaisDoUsuario.includes(filtroRegional)) return false;
             if (filtroFuncao !== TODOS && (user.role || 'user') !== filtroFuncao) return false;
             if (filtroStatus !== TODOS && (filtroStatus === 'ativo') !== user.active) return false;
             if (!termo) return true;
-            return [user.name, user.email, regional, user.escolas?.escolar]
+            return [user.name, user.email, ...regionaisDoUsuario, user.escolas?.escolar]
                 .some(campo => normalizar(campo).includes(termo));
         });
     }, [users, busca, filtroRegional, filtroFuncao, filtroStatus]);
@@ -180,6 +186,7 @@ export function UsersClient({ initialUsers, allEscolas, currentUserId }: { initi
                         <SelectContent>
                             <SelectItem value={TODOS}>Todas as funções</SelectItem>
                             <SelectItem value="admin">Administrador</SelectItem>
+                            <SelectItem value="tec_regional">Técnico Regional</SelectItem>
                             <SelectItem value="user">Usuário</SelectItem>
                         </SelectContent>
                     </Select>
@@ -234,11 +241,11 @@ export function UsersClient({ initialUsers, allEscolas, currentUserId }: { initi
                                 <TableCell className="font-medium">{user.name || '-'}</TableCell>
                                 <TableCell>{user.email}</TableCell>
                                 <TableCell>
-                                    <Badge variant={user.role === 'admin' ? 'default' : 'secondary'}>
-                                        {user.role}
+                                    <Badge variant={user.role === 'admin' ? 'default' : user.role === 'tec_regional' ? 'outline' : 'secondary'}>
+                                        {user.role ? ROTULO_FUNCAO[user.role] ?? user.role : ROTULO_FUNCAO.user}
                                     </Badge>
                                 </TableCell>
-                                <TableCell className="text-xs uppercase font-medium">{regionalDe(user) || '—'}</TableCell>
+                                <TableCell className="text-xs uppercase font-medium">{regionaisDe(user).join(', ') || '—'}</TableCell>
                                 <TableCell className="text-xs uppercase font-medium">{user.escolas?.escolar || 'N/A'}</TableCell>
                                 <TableCell>
                                     <Badge variant={user.active ? 'outline' : 'destructive'} className={user.active ? 'text-green-600 border-green-200 bg-green-50 dark:text-green-400 dark:border-green-800 dark:bg-green-950/30' : ''}>

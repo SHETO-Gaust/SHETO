@@ -10,6 +10,22 @@ import { updateSelectedSchool } from '@/app/(app)/profile/actions';
 import { useToast } from '@/hooks/use-toast';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { escolaNoEscopoRegional } from '@/lib/tec-regional';
+
+/** Agrupa as escolas por regional, regionais e escolas em ordem alfabetica. */
+function agruparPorRegional(escolas: Escola[]) {
+    const groups: Record<string, Escola[]> = {};
+    for (const e of escolas) {
+        const key = e.regional || 'Sem regional';
+        (groups[key] ||= []).push(e);
+    }
+    return Object.entries(groups)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([regional, lista]) => ({
+            regional,
+            escolas: [...lista].sort((a, b) => a.escolar.localeCompare(b.escolar)),
+        }));
+}
 
 type SchoolSelectorProps = {
     userProfile: Profile;
@@ -29,24 +45,24 @@ export function SchoolSelector({ userProfile, allEscolas }: SchoolSelectorProps)
         setMounted(true);
     }, []);
 
+    const ehAdmin = userProfile.role === 'admin';
+    // Tecnico Regional troca de escola como o admin, mas so dentro das suas
+    // regionais. O servidor (updateSelectedSchool) faz a mesma checagem.
+    const ehTecRegional = userProfile.role === 'tec_regional';
+
+    const escolasDisponiveis = useMemo(() => {
+        if (!ehTecRegional) return allEscolas;
+        return allEscolas.filter(e => escolaNoEscopoRegional(userProfile.regionais_gerenciadas, e.regional));
+    }, [ehTecRegional, allEscolas, userProfile.regionais_gerenciadas]);
+
+    const escolasPorRegional = useMemo(() => agruparPorRegional(escolasDisponiveis), [escolasDisponiveis]);
+
     const favoritas = useMemo(() => {
         const favSet = new Set((userProfile.escolas_favoritas || []).map(String));
-        return allEscolas.filter(e => favSet.has(String(e.id)));
-    }, [userProfile.escolas_favoritas, allEscolas]);
+        return escolasDisponiveis.filter(e => favSet.has(String(e.id)));
+    }, [userProfile.escolas_favoritas, escolasDisponiveis]);
 
-    const favoritasPorRegional = useMemo(() => {
-        const groups: Record<string, Escola[]> = {};
-        for (const e of favoritas) {
-            const key = e.regional || 'Sem regional';
-            (groups[key] ||= []).push(e);
-        }
-        return Object.entries(groups)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([regional, escolas]) => ({
-                regional,
-                escolas: [...escolas].sort((a, b) => a.escolar.localeCompare(b.escolar)),
-            }));
-    }, [favoritas]);
+    const favoritasPorRegional = useMemo(() => agruparPorRegional(favoritas), [favoritas]);
 
     useEffect(() => {
         setViewMode(favoritas.length > 0 ? 'favoritas' : 'todas');
@@ -80,7 +96,7 @@ export function SchoolSelector({ userProfile, allEscolas }: SchoolSelectorProps)
     const currentSchool = allEscolas.find(s => s.id === (currentSchoolId === 'null' ? null : currentSchoolId));
     const currentSchoolName = currentSchool?.escolar || 'Nenhuma escola selecionada';
 
-    if (userProfile.role === 'admin') {
+    if (ehAdmin || ehTecRegional) {
         return (
             <div data-tutorial="seletor-escola" className="flex flex-wrap items-center gap-x-4 gap-y-1 w-full">
                 <div className="flex items-center gap-2">
@@ -98,7 +114,7 @@ export function SchoolSelector({ userProfile, allEscolas }: SchoolSelectorProps)
                                 className="h-auto min-h-9 justify-between gap-2 whitespace-normal py-1 text-left font-normal border-none shadow-none px-2"
                             >
                                 <span className="text-sm">
-                                    {currentSchoolId === 'null' || !currentSchoolId
+                                    {(currentSchoolId === 'null' || !currentSchoolId) && ehAdmin
                                         ? 'Visualização Geral (Admin)'
                                         : (currentSchool?.escolar ?? 'Selecione uma escola...')}
                                 </span>
@@ -132,17 +148,19 @@ export function SchoolSelector({ userProfile, allEscolas }: SchoolSelectorProps)
                                 )}
                                 <CommandList>
                                     <CommandEmpty>Nenhuma escola encontrada.</CommandEmpty>
-                                    <CommandGroup>
-                                        <CommandItem
-                                            value="null"
-                                            onSelect={() => handleSchoolChange('null')}
-                                        >
-                                            <Check className={cn('mr-2 h-4 w-4', (!currentSchoolId || currentSchoolId === 'null') ? 'opacity-100' : 'opacity-0')} />
-                                            Visualização Geral (Admin)
-                                        </CommandItem>
-                                    </CommandGroup>
-                                    {viewMode === 'favoritas'
-                                        ? favoritasPorRegional.map(({ regional, escolas }) => (
+                                    {ehAdmin && (
+                                        <CommandGroup>
+                                            <CommandItem
+                                                value="null"
+                                                onSelect={() => handleSchoolChange('null')}
+                                            >
+                                                <Check className={cn('mr-2 h-4 w-4', (!currentSchoolId || currentSchoolId === 'null') ? 'opacity-100' : 'opacity-0')} />
+                                                Visualização Geral (Admin)
+                                            </CommandItem>
+                                        </CommandGroup>
+                                    )}
+                                    {viewMode === 'favoritas' || ehTecRegional
+                                        ? (viewMode === 'favoritas' ? favoritasPorRegional : escolasPorRegional).map(({ regional, escolas }) => (
                                             <CommandGroup key={regional} heading={regional}>
                                                 {escolas.map(escola => (
                                                     <CommandItem

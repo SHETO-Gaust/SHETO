@@ -117,7 +117,8 @@ export async function updateUserPermissions(
     }
 
     revalidatePath('/usuarios');
-    return { success: true };
+    // O ue final volta para a tela: no Tecnico Regional ele e decidido aqui.
+    return { success: true, ue: (campos.ue as string | null) ?? null };
 }
 
 export async function toggleUserStatus(userId: string, currentStatus: boolean) {

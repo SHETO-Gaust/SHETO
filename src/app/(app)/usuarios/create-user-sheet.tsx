@@ -33,12 +33,14 @@ import { createUser } from './actions';
 import { Loader2, Check, ChevronsUpDown, X, School } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Escola } from '@/lib/types';
+import { escolaNoEscopoRegional } from '@/lib/tec-regional';
+import { RegionaisPicker, AJUDA_FUNCAO } from './regionais-picker';
 
 const createUserFormSchema = z.object({
   name: z.string().optional(),
   email: z.string().email({ message: "Email inválido." }),
   password: z.string().min(6, { message: "A senha deve ter no mínimo 6 caracteres." }),
-  role: z.enum(['admin', 'user']),
+  role: z.enum(['admin', 'user', 'tec_regional']),
   ue: z.string().nullable().optional(),
 });
 
@@ -67,6 +69,10 @@ export function CreateUserSheet({ isOpen, setIsOpen, allEscolas, onUserCreated }
 
     const role = form.watch('role');
     const isAdmin = role === 'admin';
+    const isTecRegional = role === 'tec_regional';
+
+    // Tecnico Regional: regionais que administra (multi-select)
+    const [regionaisGerenciadas, setRegionaisGerenciadas] = useState<string[]>([]);
 
     const [selectedRegional, setSelectedRegional] = useState('');
     const [selectedEscola, setSelectedEscola] = useState<string | null>(null);
@@ -77,7 +83,8 @@ export function CreateUserSheet({ isOpen, setIsOpen, allEscolas, onUserCreated }
     const [escolasFavoritas, setEscolasFavoritas] = useState<string[]>([]);
     const [favPopoverOpen, setFavPopoverOpen] = useState(false);
 
-    const regionais = useMemo(() => [...new Set(allEscolas.map(e => e.regional).filter(Boolean).sort((a,b) => (a || '').localeCompare(b || '')))], [allEscolas]);
+    const regionais = useMemo(() => [...new Set(allEscolas.map(e => e.regional).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b)), [allEscolas]);
+    const contarEscolas = (lista: string[]) => allEscolas.filter(e => escolaNoEscopoRegional(lista, e.regional)).length;
 
     const escolasFiltradas = useMemo(() => {
         const base = selectedRegional
@@ -101,13 +108,18 @@ export function CreateUserSheet({ isOpen, setIsOpen, allEscolas, onUserCreated }
     };
 
     const onSubmit = async (data: CreateUserFormValues) => {
+        if (isTecRegional && regionaisGerenciadas.length === 0) {
+            toast({ title: 'Escolha as regionais', description: 'O Técnico Regional precisa de ao menos uma regional.', variant: 'destructive' });
+            return;
+        }
         setLoading(true);
         const result = await createUser({
             ...data,
-            ue: isAdmin ? null : selectedEscola,
-            regional: selectedRegional || null,
+            ue: isAdmin || isTecRegional ? null : selectedEscola,
+            regional: isTecRegional ? null : (selectedRegional || null),
             escolas_favoritas: isAdmin ? escolasFavoritas : [],
-        } as any);
+            regionais_gerenciadas: isTecRegional ? regionaisGerenciadas : [],
+        });
         setLoading(false);
 
         if (result.error) {
@@ -126,6 +138,7 @@ export function CreateUserSheet({ isOpen, setIsOpen, allEscolas, onUserCreated }
             setSelectedRegional('');
             setEscolasFavoritas([]);
             setFavRegional('');
+            setRegionaisGerenciadas([]);
             onUserCreated?.();
             setIsOpen(false);
         }
@@ -203,15 +216,26 @@ export function CreateUserSheet({ isOpen, setIsOpen, allEscolas, onUserCreated }
                                         </FormControl>
                                         <SelectContent>
                                             <SelectItem value="user">Usuário</SelectItem>
+                                            <SelectItem value="tec_regional">Técnico Regional</SelectItem>
                                             <SelectItem value="admin">Administrador</SelectItem>
                                         </SelectContent>
                                     </Select>
-                                    <p className="text-xs text-muted-foreground">Administrador acessa tudo. Usuário acessa tudo, menos a Gestão (usuários, auditoria, unidades e chamados).</p>
+                                    <p className="text-xs text-muted-foreground">{AJUDA_FUNCAO}</p>
                                     <FormMessage />
                                 </FormItem>
                             )}
                         />
 
+                        {isTecRegional && (
+                            <RegionaisPicker
+                                regionais={regionais}
+                                selecionadas={regionaisGerenciadas}
+                                onChange={setRegionaisGerenciadas}
+                                contarEscolas={contarEscolas}
+                            />
+                        )}
+
+                        {!isTecRegional && (
                         <div className="space-y-2">
                             <Label>Regional</Label>
                             <Select
@@ -229,7 +253,7 @@ export function CreateUserSheet({ isOpen, setIsOpen, allEscolas, onUserCreated }
                                 <SelectContent>
                                     <SelectItem value="_todas">{isAdmin ? 'Sem regional' : 'Sem regional (todas as escolas)'}</SelectItem>
                                     {regionais.map(regional => (
-                                        <SelectItem key={regional} value={regional!}>{regional}</SelectItem>
+                                        <SelectItem key={regional} value={regional}>{regional}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
@@ -237,8 +261,9 @@ export function CreateUserSheet({ isOpen, setIsOpen, allEscolas, onUserCreated }
                                 {isAdmin ? 'Regional à qual o administrador responde, se houver.' : 'Ao escolher a escola, a regional passa a ser a dela.'}
                             </p>
                         </div>
+                        )}
 
-                        {!isAdmin && (
+                        {!isAdmin && !isTecRegional && (
                             <>
                                 <div className="space-y-2">
                                     <Label>Escola Vinculada</Label>
