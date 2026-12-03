@@ -1,4 +1,11 @@
-export type ProfileRole = 'admin' | 'user';
+export type ProfileRole = 'admin' | 'user' | 'tec_regional';
+
+/** Rotulo de cada funcao na tela. */
+export const ROTULO_FUNCAO: Record<ProfileRole, string> = {
+  admin: 'Administrador',
+  user: 'Usuário',
+  tec_regional: 'Técnico Regional',
+};
 
 export type Escola = {
   id: string;
@@ -17,6 +24,8 @@ export type Profile = {
   ue?: string | null; // uuid da escola
   /** Com escola, espelha escolas.regional; sem escola (admin, equipe de regional), e a informada no cadastro. */
   regional?: string | null;
+  /** So para tec_regional: regionais (valores de escolas.regional) cujas escolas ele pode acessar. */
+  regionais_gerenciadas?: string[] | null;
   escolas_favoritas?: string[];
   /** IDs dos tutoriais de tela ja concluidos. Vazio = ainda sera obrigado a ver. */
   tutoriais_vistos?: string[];
