@@ -8,6 +8,62 @@ O projeto ainda não tem versões publicadas; esta seção cobre o que a branch
 
 ---
 
+## [Não lançado] — `All_In`, rodada de 03/12/2026
+
+Função **Técnico Regional**, pedida por Felipe Perin: um "semi admin" que
+trabalha em todas as escolas das regionais escolhidas pelo administrador.
+
+### Adicionado
+
+- **Técnico Regional** (`profiles.role = 'tec_regional'`). Tem o acesso do
+  Usuário (tudo menos a Gestão), mas troca de escola pelo seletor do topo,
+  que só lista as escolas das suas regionais, agrupadas por regional e sem a
+  "Visualização Geral". As regionais ficam em `profiles.regionais_gerenciadas`
+  (`text[]`, valores de `escolas.regional`; a comparação ignora espaços e
+  maiúsculas). A escola atual continua sendo `profiles.ue`, e
+  `updateSelectedSchool` recusa uma escola fora das regionais. As guardas das
+  actions, que comparam com `ue`, não mudaram.
+- Criar e Gerenciar Permissões: opção "Técnico Regional" com a escolha de
+  várias regionais (pelo menos uma, conferida também no servidor) e a
+  contagem de escolas alcançadas. A lista de usuários mostra o rótulo da
+  função e as regionais do técnico, e o filtro de função reconhece a nova
+  opção.
+- Ao tirar de um técnico a regional da escola em que ele está, o `ue` é limpo
+  ao salvar. Trocar a função para outra zera `regionais_gerenciadas`.
+- `updateUserPermissions` passa a recusar uma função desconhecida (antes
+  gravava qualquer texto que chegasse).
+
+### ⚠️ Ao atualizar
+
+- **Rodar a migration ANTES de subir o código:**
+  `node scripts/aplicar-migration.js 20261203_profiles_regionais_gerenciadas.sql`.
+  O código novo grava `regionais_gerenciadas` em todo cadastro e edição de
+  usuário, de qualquer função: sem a coluna, criar e editar usuário falham. A
+  migration só adiciona a coluna (vazia por padrão); o código antigo continua
+  funcionando com ela, então pode ser aplicada antes da cópia dos arquivos.
+
+### Verificação
+
+- Regra de escopo: `npx tsx scripts/testar-tec-regional.ts` → `ok`.
+- Migration simulada e aplicada no banco local.
+- Build de produção compila. Typecheck sem erro nos arquivos tocados (os
+  erros restantes são anteriores). `npm run lint` não roda: o projeto não tem
+  configuração de ESLint (`next lint` abre o assistente).
+- Testado no navegador, com o build de produção e contas de teste locais
+  (já apagadas):
+  - criar um técnico sem regional é recusado;
+  - com PALMAS e PORTO NACIONAL, o técnico vê exatamente 44 + 40 escolas;
+  - ele troca de escola, abre Professores e recebe "Acesso Negado" em
+    Usuários;
+  - chamadas diretas ao servidor: a troca para uma escola de GURUPI ou um id
+    inexistente é recusada, e a tentativa do técnico de se promover a admin
+    também;
+  - o `ue` enviado pelo formulário é ignorado;
+  - sem a regional da escola atual, o `ue` é limpo;
+  - de técnico para Usuário, as regionais são zeradas.
+
+---
+
 ## [Não lançado] — `All_In`, rodada de 26/10/2026
 
 Gestão de usuários para o lançamento oficial: regional por usuário, busca e

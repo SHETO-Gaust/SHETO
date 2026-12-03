@@ -36,6 +36,7 @@ Este documento tem duas partes. A primeira é para quem usa o sistema (escolas e
 | Perfil | Quem é | O que acessa |
 |---|---|---|
 | **Administrador** | Equipe da SEDUC sede e das regionais | Tudo, em qualquer escola. Escolhe a escola de trabalho no seletor do topo. Único que vê o menu **Gestão**. |
+| **Técnico Regional** | Equipe técnica de uma ou mais regionais | O mesmo que o Usuário, mas em todas as escolas das regionais escolhidas pelo administrador. Troca de escola pelo seletor do topo, que só mostra as escolas dessas regionais. Não vê o menu Gestão. |
 | **Usuário** | Coordenação ou secretaria da escola | Tudo da própria escola, menos o menu Gestão. Fica preso à escola em que foi cadastrado. |
 | **Professor** | Docente | Não tem conta. Recebe um link por e-mail para informar os próprios horários indisponíveis. |
 | **Público** | Alunos, pais, qualquer pessoa | Apenas a consulta de horários publicados, sem login. |
@@ -171,7 +172,9 @@ Na mesma tela: exportar para Excel, gerar PDF ou imprimir.
 
 **Gestão > Usuários.** Lista com busca por nome, e-mail, escola ou regional (ignora acento e maiúscula) e filtros por regional, função e status.
 
-**Criar um usuário:** nome, e-mail, senha, função (Administrador ou Usuário) e regional. Para *Usuário*, vincule a escola; a regional passa a ser a da escola. Para *Administrador*, a escola é opcional e é possível marcar escolas favoritas. A pessoa recebe um e-mail de boas-vindas com o login e a senha.
+**Criar um usuário:** nome, e-mail, senha, função (Administrador, Técnico Regional ou Usuário) e regional. Para *Usuário*, vincule a escola; a regional passa a ser a da escola. Para *Administrador*, a escola é opcional e é possível marcar escolas favoritas. Para *Técnico Regional*, marque uma ou mais regionais em "Regionais que administra" (a tela mostra quantas escolas isso alcança); não há escola vinculada, porque ele escolhe a escola pelo seletor do topo. A pessoa recebe um e-mail de boas-vindas com o login e a senha.
+
+Se o administrador tirar de um Técnico Regional a regional da escola em que ele estava trabalhando, essa escola é desmarcada ao salvar e ele escolhe outra no seletor. O cadastro em lote não cria Técnico Regional: use o formulário.
 
 **Senha inicial.** Quem define é o administrador que cria a conta, seja na tela ou na planilha:
 - usuário vinculado a uma escola: o INEP da escola;
@@ -182,7 +185,7 @@ A senha é temporária. O e-mail recomenda trocá-la pelo Perfil, mas a troca n�
 **Cadastro em lote:** botão de importação na mesma tela. Baixe o modelo (traz uma aba de instruções e a lista de regionais válidas), preencha e envie um `.xlsx`, `.xls` ou `.csv` com até 500 linhas. A escola pode ser informada pelo INEP ou pelo nome. O sistema mostra uma prévia linha a linha antes de gravar; linhas com erro (e-mail repetido, escola não encontrada, senha curta) são puladas e as demais são importadas. A coluna de senha segue a mesma regra: INEP para usuários de escola, senha definida pelo administrador para os demais. Se ficar em branco, o sistema gera uma aleatória, que aparece no relatório final para baixar. O envio de e-mail é opcional.
 
 **Menu de cada linha (...):**
-- *Permissões*: trocar função, escola, regional e favoritas;
+- *Permissões*: trocar função, escola, regional, favoritas e, para o Técnico Regional, as regionais que ele administra;
 - *Suspender / Ativar*: o usuário suspenso vê uma tela de bloqueio ao entrar;
 - *Excluir usuário*: apaga a conta e o perfil. Horários e cadastros da escola não são afetados. Não tem volta.
 
@@ -210,7 +213,7 @@ O sistema não deixa o administrador suspender ou excluir a própria conta.
 
 **O usuário não consegue entrar.** Confira em Gestão > Usuários se ele existe, com o e-mail certo, e se não está suspenso. Se estiver tudo certo, peça para usar *Esqueci minha senha*. No servidor, `node scripts/diagnostico-login.js email@seduc.to.gov.br` diz exatamente qual é o problema (conta inexistente, sem senha ou senha errada).
 
-**Usuário entra e não vê nada / vê "selecione uma escola".** Usuário comum precisa estar vinculado a uma escola. Ajuste em Permissões.
+**Usuário entra e não vê nada / vê "selecione uma escola".** Usuário comum precisa estar vinculado a uma escola. Ajuste em Permissões. O Técnico Regional entra sem escola: ele escolhe uma no seletor do topo. Se a lista vier vazia, confira em Permissões as regionais marcadas.
 
 **A grade não fecha (aulas ficam de fora).** Quase sempre é cadastro, não o sistema. Nesta ordem:
 1. Checklist de Dados sem pendências;
