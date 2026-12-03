@@ -33,8 +33,24 @@ trabalha em todas as escolas das regionais escolhidas pelo administrador.
 - `updateUserPermissions` passa a recusar uma função desconhecida (antes
   gravava qualquer texto que chegasse).
 
+### Corrigido
+
+- **Esc travava a tela de usuários.** Num painel lateral (Criar Usuário,
+  Gerenciar Permissões), apertar Esc com uma lista aberta (Escola Vinculada,
+  Escolas Favoritas, Regionais) fechava a lista **e** o painel, e a página
+  parava de responder ao clique até o F5. A causa estava nas dependências: o
+  painel (Dialog) usava `@radix-ui/react-dismissable-layer` 1.1.11, e Popover,
+  menus, Select, Toast e Tooltip traziam cópias próprias (1.1.5 e 1.1.13). Cada
+  cópia tem sua pilha de camadas, então as duas se achavam "a de cima" e
+  fechavam juntas, e cada uma restaurava o `pointer-events` do body com o valor
+  salvo pela outra. Um `overrides` no `package.json` fixa uma cópia única
+  (1.1.13). Agora o 1º Esc fecha só a lista e o 2º fecha o painel. O mesmo
+  conflito era a causa do `modal={false}` no menu ⋯ da lista de usuários.
+
 ### ⚠️ Ao atualizar
 
+- **`npm ci` na VM**: o `package.json` e o `package-lock.json` mudaram (só a
+  deduplicação do Radix acima, nenhum pacote novo de fora).
 - **Rodar a migration ANTES de subir o código:**
   `node scripts/aplicar-migration.js 20261203_profiles_regionais_gerenciadas.sql`.
   O código novo grava `regionais_gerenciadas` em todo cadastro e edição de
@@ -61,6 +77,10 @@ trabalha em todas as escolas das regionais escolhidas pelo administrador.
   - o `ue` enviado pelo formulário é ignorado;
   - sem a regional da escola atual, o `ue` é limpo;
   - de técnico para Usuário, as regionais são zeradas.
+- Esc nos painéis, testado no build de produção: as listas Escola Vinculada e
+  Regionais (com item marcado) e o Select de Função fecham sozinhas, o painel
+  só fecha no 2º Esc e a página continua respondendo. O menu ⋯ → Permissões
+  continua normal.
 
 ---
 
