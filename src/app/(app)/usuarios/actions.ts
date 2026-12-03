@@ -3,7 +3,7 @@
 import { createClient, createAdminClient } from '@/lib/db/server';
 import { revalidatePath } from 'next/cache';
 import { randomInt } from 'crypto';
-import type { Profile, Escola } from '@/lib/types';
+import type { Profile, Escola, ProfileRole } from '@/lib/types';
 import { z } from 'zod';
 import { sendWelcomeEmail } from '@/lib/mail';
 import { requireAdmin } from '@/lib/auth/guards';
@@ -13,6 +13,7 @@ import {
     type LinhaLoteBruta,
     type LinhaLoteResolvida,
 } from '@/lib/usuarios-lote';
+import { escolaNoEscopoRegional, normalizarRegionais } from '@/lib/tec-regional';
 
 type DbAdmin = Awaited<ReturnType<typeof createAdminClient>>;
 type EscolaResumo = Pick<Escola, 'id' | 'escolar' | 'inep' | 'regional' | 'cidade'>;
@@ -52,27 +53,62 @@ function regionalDoUsuario(escola: EscolaResumo | null, regionalInformada: strin
     return r && r !== 'null' ? r : null;
 }
 
+const FUNCOES: readonly ProfileRole[] = ['admin', 'user', 'tec_regional'];
+const ERRO_SEM_REGIONAL = 'Escolha ao menos uma regional para o Técnico Regional.';
+
 export async function updateUserPermissions(
     userId: string,
-    role: 'admin' | 'user',
+    role: ProfileRole,
     ue: string | null | undefined,
     escolas_favoritas?: string[],
     regional?: string | null,
+    regionais_gerenciadas?: string[],
 ) {
     await requireAdmin();
+    // Action e endpoint HTTP: a funcao vem do cliente e nao passa por zod.
+    if (!FUNCOES.includes(role)) {
+        return { error: 'Função inválida.' };
+    }
     const dbAdmin = await createAdminClient();
 
-    const ueFinal = role === 'admin' ? null : (ue === 'null' ? null : ue ?? null);
-    const escola = await buscarEscola(dbAdmin, ueFinal);
+    let campos: Record<string, unknown>;
+    if (role === 'tec_regional') {
+        const regionais = normalizarRegionais(regionais_gerenciadas);
+        if (regionais.length === 0) return { error: ERRO_SEM_REGIONAL };
 
-    const { error } = await dbAdmin
-        .from('profiles')
-        .update({
+        // A escola atual do Tecnico Regional e a que ele escolheu no seletor (o
+        // `ue` que o formulario manda e ignorado). So sobrevive se continuar
+        // dentro das regionais: senao ele seguiria numa escola que ja nao e dele.
+        const { data: atual } = await dbAdmin
+            .from('profiles')
+            .select('ue')
+            .eq('id', userId)
+            .maybeSingle();
+        const escolaAtual = await buscarEscola(dbAdmin, atual?.ue != null ? String(atual.ue) : null);
+        const manterUe = escolaAtual && escolaNoEscopoRegional(regionais, escolaAtual.regional);
+
+        campos = {
+            role,
+            ue: manterUe ? String(escolaAtual.id) : null,
+            regional: null,
+            escolas_favoritas: [],
+            regionais_gerenciadas: regionais,
+        };
+    } else {
+        const ueFinal = role === 'admin' ? null : (ue === 'null' ? null : ue ?? null);
+        const escola = await buscarEscola(dbAdmin, ueFinal);
+        campos = {
             role,
             ue: ueFinal,
             regional: regionalDoUsuario(escola, regional),
             escolas_favoritas: role === 'admin' ? (escolas_favoritas || []) : [],
-        })
+            regionais_gerenciadas: [],
+        };
+    }
+
+    const { error } = await dbAdmin
+        .from('profiles')
+        .update(campos)
         .eq('id', userId);
 
     if (error) {
@@ -125,20 +161,23 @@ const createUserSchema = z.object({
   name: z.string().optional(),
   email: z.string().email({ message: "Email inválido." }),
   password: z.string().min(6, { message: "A senha deve ter no mínimo 6 caracteres." }),
-  role: z.enum(['admin', 'user']),
+  role: z.enum(['admin', 'user', 'tec_regional']),
   ue: z.string().nullable().optional(),
   regional: z.string().nullable().optional(),
   escolas_favoritas: z.array(z.string()).optional(),
+  regionais_gerenciadas: z.array(z.string()).optional(),
 });
 
 type NovaConta = {
     email: string;
     password: string;
     name?: string;
-    role: 'admin' | 'user';
+    role: ProfileRole;
     escola: EscolaResumo | null;
     regional: string | null;
     escolas_favoritas?: string[];
+    /** So tec_regional; ja normalizada. */
+    regionais_gerenciadas?: string[];
 };
 
 /** Cria conta + perfil. Compartilhado pelo cadastro individual e pelo lote. */
@@ -168,9 +207,10 @@ async function criarConta(dbAdmin: DbAdmin, conta: NovaConta): Promise<{ error?:
             name: conta.name,
             role: conta.role,
             email: conta.email,
-            ue: isAdmin ? null : (conta.escola ? String(conta.escola.id) : null),
+            ue: conta.role === 'user' && conta.escola ? String(conta.escola.id) : null,
             regional: conta.regional,
             escolas_favoritas: isAdmin ? (conta.escolas_favoritas || []) : [],
+            regionais_gerenciadas: conta.role === 'tec_regional' ? (conta.regionais_gerenciadas || []) : [],
             active: true,
         }, { onConflict: 'id' });
 
@@ -189,7 +229,9 @@ async function enviarBoasVindas(conta: NovaConta) {
         name: conta.name || 'Usuário(a)',
         password: conta.password,
         schoolName: conta.escola?.escolar?.trim() ?? null,
-        regional: conta.regional,
+        regional: conta.role === 'tec_regional'
+            ? (conta.regionais_gerenciadas || []).join(', ') || null
+            : conta.regional,
         city: conta.escola?.cidade ?? null,
         inep: conta.escola?.inep ?? null,
     });
@@ -208,14 +250,22 @@ export async function createUser(formData: z.infer<typeof createUserSchema>) {
         };
     }
 
-    const { email, password, name, role, ue, regional, escolas_favoritas } = validatedFields.data;
-    const escola = role === 'admin' ? null : await buscarEscola(dbAdmin, ue);
+    const { email, password, name, role, ue, regional, escolas_favoritas, regionais_gerenciadas } = validatedFields.data;
 
-    const conta: NovaConta = {
-        email, password, name, role, escola,
-        regional: regionalDoUsuario(escola, regional),
-        escolas_favoritas,
-    };
+    let conta: NovaConta;
+    if (role === 'tec_regional') {
+        // Sem escola vinculada: ele escolhe a escola depois, pelo seletor do topo.
+        const regionais = normalizarRegionais(regionais_gerenciadas);
+        if (regionais.length === 0) return { error: ERRO_SEM_REGIONAL };
+        conta = { email, password, name, role, escola: null, regional: null, regionais_gerenciadas: regionais };
+    } else {
+        const escola = role === 'admin' ? null : await buscarEscola(dbAdmin, ue);
+        conta = {
+            email, password, name, role, escola,
+            regional: regionalDoUsuario(escola, regional),
+            escolas_favoritas,
+        };
+    }
 
     const criado = await criarConta(dbAdmin, conta);
     if (criado.error) return { error: criado.error };

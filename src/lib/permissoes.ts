@@ -3,8 +3,10 @@
  * guardas das Server Actions.
  *
  * - Administrador: acessa tudo.
- * - Usuario: acessa tudo, menos a Gestao (usuarios, auditoria, unidades e
- *   chamados).
+ * - Usuario e Tecnico Regional: acessam tudo, menos a Gestao (usuarios,
+ *   auditoria, unidades e chamados). O que o Tecnico Regional tem a mais e
+ *   poder trocar de escola dentro das suas regionais - regra que mora em
+ *   src/lib/tec-regional.ts e em updateSelectedSchool, nao aqui.
  *
  * E uma lista do que o usuario PODE acessar, nao do que ele nao pode: um modulo
  * novo esquecido aqui fica restrito ao admin (falha fechada) em vez de abrir

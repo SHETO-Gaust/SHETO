@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/db/server';
 import { requireAuth } from '@/lib/auth/guards';
+import { escolaNoEscopoRegional } from '@/lib/tec-regional';
 import { z } from 'zod';
 
 const updatePasswordSchema = z.object({
@@ -67,9 +68,22 @@ export async function updateSelectedSchool(_userId: string, schoolId: string | n
     const perfil = await requireAuth();
     const db = await createClient();
 
-    // Usuario comum so pode selecionar a escola a qual esta vinculado;
-    // admin pode alternar entre qualquer escola.
-    if (perfil.role !== 'admin' && schoolId !== null && String(perfil.ue ?? '') !== String(schoolId)) {
+    // Admin pode alternar entre qualquer escola; Tecnico Regional, entre as
+    // escolas das suas regionais; usuario comum so fica na escola a que esta
+    // vinculado. E esta checagem que mantem o Tecnico Regional no seu escopo:
+    // as guardas das actions comparam com o `ue` gravado aqui.
+    if (perfil.role === 'tec_regional') {
+        if (schoolId !== null) {
+            const { data: escola } = await db
+                .from('escolas')
+                .select('id, regional')
+                .eq('id', schoolId)
+                .maybeSingle();
+            if (!escola || !escolaNoEscopoRegional(perfil.regionais_gerenciadas, escola.regional)) {
+                return { error: 'Você não tem acesso a esta unidade escolar.' };
+            }
+        }
+    } else if (perfil.role !== 'admin' && schoolId !== null && String(perfil.ue ?? '') !== String(schoolId)) {
         return { error: 'Você não tem acesso a esta unidade escolar.' };
     }
 

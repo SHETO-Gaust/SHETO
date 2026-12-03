@@ -97,7 +97,7 @@ export async function conversarComSuporte(entrada: z.infer<typeof conversaSchema
   // viu. Nome e e-mail ficam de fora: o Gemini nao precisa saber quem e.
   const contexto = [
     `Tela em que a pessoa está: ${nomeDaTela(rota)}`,
-    `Perfil: ${perfil.role === 'admin' ? 'administrador do SHE' : 'usuário de escola'}`,
+    `Perfil: ${perfil.role === 'admin' ? 'administrador do SHE' : perfil.role === 'tec_regional' ? 'técnico regional (atende as escolas das suas regionais)' : 'usuário de escola'}`,
     `Tentativa atual: ${Math.min(tentativa, LIMITE_TENTATIVAS)} de ${LIMITE_TENTATIVAS}`,
   ].join('\n');
   const paraIA: MensagemChat[] = [
